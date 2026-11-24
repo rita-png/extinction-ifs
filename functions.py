@@ -1899,12 +1899,11 @@ def estimate_spec_err(x_cont,y_cont,interp):
     #print("The corrected flux error now is ", yerr)
     return yerr
 
-    
 
 
 # estimate flux error of a cube
 
-def estimate_flux_error(cube,wave,wavelength,kernel_size): #this can be cleaned and optimized
+def estimate_flux_error(cube,wave,waveleconconngth,kernel_size): #this can be cleaned and optimized
 
     data, new_wave = cube, wave # I changed the function so that I already input the trimmed data
     #data, new_wave = chop_data_cube(cube, wave, wavelength-80, wavelength+80)
@@ -1947,8 +1946,8 @@ def estimate_flux_error(cube,wave,wavelength,kernel_size): #this can be cleaned 
         
     return np.transpose(errcube, (2, 0, 1))
 
-## bootstrap ##
 
+## bootstrap ##
 
 def bootstrap_error_on_sum(flux, n_boot=1000, seed=None):
     """
@@ -1969,11 +1968,24 @@ def bootstrap_error_on_sum(flux, n_boot=1000, seed=None):
     return np.nanstd(boot_sums, axis=0, ddof=1)
 
 
-def fit_continuum(x, y, lo, hi, width_A=25, nsigma=3, n_iter=3):
+def fit_continuum(x, y, wavelength, lo, hi, width_A=25, nsigma=3, n_iter=3):
     
     dx = np.median(np.diff(x))
     k = cosine_kernel(2 * int(round(width_A / dx / 2)) + 1)
-    good = (x < lo ) | (x > hi )        # everything outside the line window
+    #old
+    """
+    good = (x < lo ) | (x > hi )        # everything outside the line integration window
+    """
+
+    #new
+    # Mask ONLY the narrow line region (e.g., +-700 km/s)
+    v=700
+    lo_mask = wavelength * (1 - v / 3e5)
+    hi_mask = wavelength * (1 + v / 3e5)
+    good = (x < lo_mask) | (x > hi_mask)
+    # end of new
+
+
     keep_window = good.copy()
 
     for _ in range(n_iter):
@@ -1990,29 +2002,69 @@ def fit_continuum(x, y, lo, hi, width_A=25, nsigma=3, n_iter=3):
     return cont, good
 
 
-# similar to funcction just above but with quartiles again 
-"""def fit_continuum(x, y, lo, hi, width_A=25, margin=0, low=30, high=75, fac=1.5, n_iter=3):
-    dx = np.median(np.diff(x))
-    k = cosine_kernel(2 * int(round(width_A / dx / 2)) + 1)
-    good = (x < lo - margin) | (x > hi + margin)
-    keep_window = good.copy()
+#new bestcontinuum func
+def best_params(x, y, wavelength, v=1000,
+                Ws=np.arange(20, 201, 25), nsigs=(1.5, 2.0, 2.5, 3.0), fine_step=5):
 
-    for _ in range(n_iter):
-        yfill = np.interp(x, x[good], y[good])
-        cont = convolve1d(yfill, k, mode='nearest')
-        r = y - cont
-        q1, q3 = np.percentile(r[good], [low, high])
-        iqr = q3 - q1
-        good = keep_window & (r > q1 - fac*iqr) & (r < q3 + fac*iqr)
+    """def snr(W, ns):
+        try:
+            ew, err, _ = EW_voronoi_bins(np.array([y]), x, wavelength, v=v, kernel_width_A=W,
+                                      n_sigma=ns, plots=False, text=False)
+            return abs(ew[0] / err[0])
+        except Exception:
+            return np.nan"""
+    def snr(W, ns):
+        try:
+            ew, err, _ = EW_voronoi_bins(
+                np.array([y]), x, wavelength,
+                v=v,
+                kernel_width_A=W,
+                n_sigma=ns,
+                plots=False,
+                text=False
+            )
 
-    return cont, good"""
+            return abs(ew[0] / err[0])
+
+        except Exception as e:
+            print(f"Failed: W={W}, nsigma={ns}")
+            print(f"Error: {type(e).__name__}: {e}")
+            return np.nan
+
+    # coarse pass
+    coarse = np.array([[snr(W, ns) for ns in nsigs] for W in Ws])
+    i, j = np.unravel_index(np.nanargmax(coarse), coarse.shape)
+
+    # fine pass: finer kernel steps centred on the coarse peak, same nsigma
+    Wf = np.arange(max(Ws[i] - 15, 20), Ws[i] + 15 + fine_step, fine_step)
+    fine = np.array([snr(W, nsigs[j]) for W in Wf])
+    k = np.nanargmax(fine)
+    return Wf[k], nsigs[j], fine[k]
+
+# computes m_c (Å^-1) over a +-50 Å window around central_wavelength
+def compute_continuum_slope(x_nodes, cont_nodes, central_wavelength):
+  
+    mask = (x_nodes >= central_wavelength - 50) & (x_nodes <= central_wavelength + 50)
+    x_win = x_nodes[mask]
+    c_win = cont_nodes[mask]
+
+    if len(x_win) < 2:
+        return 0.0
+
+    c_mean = np.mean(c_win)
+    if c_mean == 0:
+        return 0.0
+
+    slopes = np.abs(np.diff(c_win) / np.diff(x_win))
+    m_c = np.mean(slopes) / c_mean
+    return m_c
 
 
 #kernel_widt=96.5
 def EW_voronoi_bins(spectra_per_bin, wave, wavelength,spectra_err_per_bin=None,v=600,n_sigma=3,plots=True,kernel_width_A=130,titles=[],save="", text=True):#spectra_per_bin, wave, na_rest,v=600,plots=True,N=5):
     EW_array=[]
     EW_err_array=[]
-
+    m_c_array = []
     for i in range(0,len(spectra_per_bin)):
         
         
@@ -2028,16 +2080,18 @@ def EW_voronoi_bins(spectra_per_bin, wave, wavelength,spectra_err_per_bin=None,v
 
         if len(x_all) < 10:
             print("Skipping: only", len(x_all), "valid pixels in window")
-            EW_array.append(np.nan); EW_err_array.append(np.nan)
+            EW_array.append(np.nan); EW_err_array.append(np.nan); m_c_array.append(np.nan)
             continue
 
         #new oct 2026
-        cont_all, good = fit_continuum(x_all, y_all, bound1, bound2,nsigma=n_sigma)#, kernel_width_A, nsigma=nsigma)
+        cont_all, good = fit_continuum(x_all, y_all, wavelength, bound1, bound2, nsigma=n_sigma, width_A=kernel_width_A)
         interp = interp1d(x_all, cont_all, kind='cubic')
         x_cont, y_cont = x_all[good], y_all[good]
         
+        # estimating continuum slope
+        m_c = compute_continuum_slope(x_all, cont_all, wavelength)
 
-
+        
         # estimating flux errors like in Santiago's paper
         if spectra_err_per_bin is None:
             
@@ -2064,20 +2118,11 @@ def EW_voronoi_bins(spectra_per_bin, wave, wavelength,spectra_err_per_bin=None,v
 
 
         # estimating continuum error
-        cont1, _ = fit_continuum(x_all, y_all, bound1, bound2, kernel_width_A*1.25, nsigma=n_sigma)
-        cont2, _ = fit_continuum(x_all, y_all, bound1, bound2, kernel_width_A*0.75, nsigma=n_sigma)
+        cont1, _ = fit_continuum(x_all, y_all, wavelength, bound1, bound2, kernel_width_A*1.25, nsigma=n_sigma)
+        cont2, _ = fit_continuum(x_all, y_all, wavelength, bound1, bound2, kernel_width_A*0.75, nsigma=n_sigma)
         auxcont1 = interp1d(x_all, cont1, kind='cubic')
         auxcont2 = interp1d(x_all, cont2, kind='cubic')
 
-
-
-        """err_cont=[]
-        for j in range(len(x_win)):
-            c_avg = (cont[j]+auxcont1(x_win[j])+auxcont2(x_win[j]))/3
-            std_dev=np.sqrt((cont[j]-c_avg)**2+(auxcont1(x_win[j])-c_avg)**2+(auxcont2(x_win[j])-c_avg)**2)
-            err_cont.append(std_dev)"""
-
-        #same but vectorized
         a1, a2 = auxcont1(x_win), auxcont2(x_win)
         c_avg = (cont + a1 + a2) / 3
         err_cont = np.sqrt((cont-c_avg)**2 + (a1-c_avg)**2 + (a2-c_avg)**2)
@@ -2115,9 +2160,37 @@ def EW_voronoi_bins(spectra_per_bin, wave, wavelength,spectra_err_per_bin=None,v
         else:
             bootstrap=True
 
-        err=error_non_parametric(x_win[2]-x_win[1],interp(x_win),err_cont,g(x_win),err_f,bootstrap)        
-        err=np.sqrt(err**2+(area_over_continuum-area_over_continuum2)**2+(area_over_continuum-area_over_continuum3)**2)
+        # sigma_sys: EW at 8 line-free positions in the same window (should be ~0)
+        
+        offsets = np.array([-90, -70, -50, -30, 30, 50, 70, 90])
+        centers = wavelength + offsets
 
+        ews0 = []
+        for c in centers:
+
+            b1 = c * (1 - v / (3 * 10**5))
+            b2 = c * (1 + v / (3 * 10**5))
+
+            m = (x_all >= b1) & (x_all <= b2)
+            
+            
+            if m.sum() < 4:
+                continue
+            
+            ews0.append(trapezoid((cont_all[m] - y_all[m]) / cont_all[m], x_all[m]))
+        #print("Control EWs:", ews0)
+        #print("Mean:", np.mean(ews0))
+        #print("Std:", np.std(ews0, ddof=1))
+        sigma_sys = np.std(ews0, ddof=1)
+
+        err=error_non_parametric(x_win[2]-x_win[1],interp(x_win),err_cont,g(x_win),err_f,bootstrap)
+
+        #print("err without sigma_sys is ", np.sqrt(err**2+(area_over_continuum-area_over_continuum2)**2+(area_over_continuum-area_over_continuum3)**2), " and err with sigma_sys is ", np.sqrt(err**2+(area_over_continuum-area_over_continuum2)**2+(area_over_continuum-area_over_continuum3)**2 + sigma_sys**2))
+        #print("   ")
+
+        err=np.sqrt(err**2+(area_over_continuum-area_over_continuum2)**2+(area_over_continuum-area_over_continuum3)**2 + sigma_sys**2)
+
+        
         ####
         if plots or save:
             
@@ -2148,16 +2221,17 @@ def EW_voronoi_bins(spectra_per_bin, wave, wavelength,spectra_err_per_bin=None,v
             ticks = np.linspace(np.min(x_all), np.max(x_all), 5)
             plt.xticks(ticks,fontsize=10)#25
             plt.text(0.98, 0.02, f"EW={area_over_continuum:.2f} +/- {err:.2f}", ha='right', va='bottom', transform=plt.gca().transAxes,fontsize=15)
-            
+            for c in centers:
+                plt.axvline(x=c, color='blue', linestyle='dotted', alpha=0.2)
             
             plt.legend(fontsize=10)#20
 
             if save:
             
-                            save = save.replace(".pdf", f"EW={area_over_continuum:.2f}.pdf")
+                save = save.replace(".pdf", f"EW={area_over_continuum:.2f}.pdf")
             
-                            print("## Saving image with name ", save)
-                            plt.savefig(save, bbox_inches='tight')
+                print("## Saving image with name ", save)
+                plt.savefig(save, bbox_inches='tight')
 
                         
             if plots:
@@ -2178,10 +2252,11 @@ def EW_voronoi_bins(spectra_per_bin, wave, wavelength,spectra_err_per_bin=None,v
 
         EW_array.append(area_over_continuum)
         EW_err_array.append(err)
+        m_c_array.append(m_c)
 
 
     
-    return EW_array, EW_err_array
+    return EW_array, EW_err_array, m_c_array
 
 
 def EW_theoretical_spectra(wavelength,flux, na_rest,plots=False):
