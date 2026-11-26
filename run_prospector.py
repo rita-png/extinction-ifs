@@ -1,4 +1,4 @@
-def run_prospector_spaxel(spectrum,unc,wave,outdir,z):
+def run_prospector_spaxel(spectrum,unc,wave,outdir,z,mass_low=1e4,mass_high=1e12,mass_init=4e8):
 
     
     import os
@@ -132,15 +132,8 @@ def run_prospector_spaxel(spectrum,unc,wave,outdir,z):
     #model_params['sigma_smooth'] = {'N': 1, 'isfree': False, 'init': 270.0, 'units': 'km/s'}
 
     # priors for optimize=true # free
-    """model_params["mass"]    = {'N': 1, 'isfree': True, 'init': 4e4, 'prior': priors.LogUniform(mini=1e2, maxi=1e9)}
-    model_params["logzsol"] = {'N': 1, 'isfree': True, 'init': -0.5, 'prior': priors.TopHat(mini=-2.0, maxi=0.19)}
-    model_params["dust2"]   = {'N': 1, 'isfree': True, 'init': 1.44,  'prior': priors.TopHat(mini=0.0, maxi=6.0)}
-    model_params["tage"]    = {'N': 1, 'isfree': True, 'init': 0.19,  'prior': priors.TopHat(mini=0.01, maxi=13.8)}
-    model_params["tau"]     = {'N': 1, 'isfree': True, 'init': 0.42,  'prior': priors.LogUniform(mini=0.1, maxi=30)}
-    model_params["dust_index"] = {'N': 1, 'isfree': True, 'init': -0.72, 'prior': priors.TopHat(mini=-3.0, maxi=4)}
-"""
-
-    model_params["mass"]    = {'N': 1, 'isfree': True, 'init': 4e8, 'prior': priors.LogUniform(mini=1e4, maxi=1e12)}
+    print("The prior for mass is LogUniform between", mass_low, "and", mass_high, " with initial value", mass_init)
+    model_params["mass"]    = {'N': 1, 'isfree': True, 'init': mass_init, 'prior': priors.LogUniform(mini=mass_low, maxi=mass_high)}
     model_params["logzsol"] = {'N': 1, 'isfree': True, 'init': -0.5, 'prior': priors.TopHat(mini=-2.0, maxi=0.19)}
     model_params["dust2"]   = {'N': 1, 'isfree': True, 'init': 1.44,  'prior': priors.TopHat(mini=0.0, maxi=6.0)}
     model_params["tage"]    = {'N': 1, 'isfree': True, 'init': 0.19,  'prior': priors.TopHat(mini=0.001, maxi=13.8)}
@@ -176,7 +169,7 @@ def run_prospector_spaxel(spectrum,unc,wave,outdir,z):
     plt.scatter(obs.wavelength[~obs.mask], obs.flux[~obs.mask], label='excluded',color='red',s=20)
     plt.legend()
     plt.savefig(os.path.join(outdir, "initial_guesses_for_optimize.pdf"), dpi=150, bbox_inches='tight')
-    #plt.show(block=True)
+    plt.show()
 
     #
 
@@ -218,6 +211,7 @@ def run_prospector_spaxel(spectrum,unc,wave,outdir,z):
     plt.plot(obs.wavelength, spec[0], label='best fit')
     plt.legend()
     plt.savefig(os.path.join(outdir, "best_fit_optimize.pdf"), dpi=150)
+    print("Saved best fit spectrum from optimization as best_fit_optimize.pdf")
     #plt.show(block=True)
 
 
@@ -227,37 +221,8 @@ def run_prospector_spaxel(spectrum,unc,wave,outdir,z):
     for i, (name, val) in enumerate(zip(model.free_params, theta_best)):
         model_params[name]["init"] = val
 
-    # tighten priors around best fit values
-    """model_params["mass"]["prior"]       = priors.LogUniform(mini=max(1e1, theta_best[0]/10), maxi=min(1e10, theta_best[0]*10))
-    model_params["logzsol"]["prior"]    = priors.TopHat(mini=max(-2.0, theta_best[1]-0.3), maxi=min(0.19, theta_best[1]+0.3))
-    model_params["dust2"]["prior"]      = priors.TopHat(mini=max(0.0, theta_best[2]-0.5), maxi=min(4.0, theta_best[2]+0.5))
-    model_params["tage"]["prior"]       = priors.TopHat(mini=max(0.1, theta_best[3]-4.0), maxi=min(13.8, theta_best[3]+4.0))
-    model_params["tau"]["prior"]        = priors.LogUniform(mini=max(0.1, theta_best[4]/10), maxi=min(30, theta_best[4]*10))
-    #model_params["sigma_smooth"]["prior"] = priors.TopHat(mini=max(50, theta_best[5]/5), maxi=min(500, theta_best[5]*5))
-    model_params["dust_index"]["prior"] = priors.TopHat(mini=max(-3.0, theta_best[6]-1.0), maxi=min(0.4, theta_best[6]+1.0))
-
-    """
-
-    """if region_choice==1:
-        # priors to fit the spectra of region 1
-        model_params["mass"]    = {'N': 1, 'isfree': True, 'init': 4e3, 'prior': priors.LogUniform(mini=1e3, maxi=1e6)}
-        model_params["logzsol"] = {'N': 1, 'isfree': True, 'init': -0.5, 'prior': priors.TopHat(mini=-1.5, maxi=1.5)}
-        model_params["dust2"]   = {'N': 1, 'isfree': True, 'init': 1.44,  'prior': priors.TopHat(mini=0.0, maxi=6)}
-        model_params["tage"]    = {'N': 1, 'isfree': True, 'init': 0.19,  'prior': priors.TopHat(mini=0.01, maxi=13.8)}
-        model_params["tau"]     = {'N': 1, 'isfree': True, 'init': 0.42,  'prior': priors.LogUniform(mini=0.1, maxi=30)}
-        model_params["dust_index"] = {'N': 1, 'isfree': True, 'init': -0.72, 'prior': priors.TopHat(mini=-2.2, maxi=0.4)}#bounds para a law
-    elif region_choice==2:
-    # priors to fit the spectra of region 2
-        model_params["mass"]    = {'N': 1, 'isfree': True, 'init': 8e3, 'prior': priors.LogUniform(mini=1e3, maxi=1e6)}
-        model_params["logzsol"] = {'N': 1, 'isfree': True, 'init': -0.5, 'prior': priors.TopHat(mini=-1.5, maxi=1.5)}
-        model_params["dust2"]   = {'N': 1, 'isfree': True, 'init': 1.44,  'prior': priors.TopHat(mini=0.0, maxi=6)}
-        model_params["tage"]    = {'N': 1, 'isfree': True, 'init': 0.19,  'prior': priors.TopHat(mini=0.01, maxi=13.8)}
-        model_params["tau"]     = {'N': 1, 'isfree': True, 'init': 0.42,  'prior': priors.LogUniform(mini=0.1, maxi=30)}
-        model_params["dust_index"] = {'N': 1, 'isfree': True, 'init': -0.72, 'prior': priors.TopHat(mini=-2.2, maxi=0.4)}#bounds para a law
-    """
-
-    model_params["mass"]    = {'N': 1, 'isfree': True, 'init': theta_best[0], 'prior': priors.LogUniform(mini=1e4, maxi=1e12)}
-    model_params["logzsol"] = {'N': 1, 'isfree': True, 'init': theta_best[1], 'prior': priors.TopHat(mini=-2, maxi=1.5)}
+    model_params["mass"]    = {'N': 1, 'isfree': True, 'init': theta_best[0], 'prior': priors.LogUniform(mini=mass_low, maxi=mass_high)}
+    model_params["logzsol"] = {'N': 1, 'isfree': True, 'init': theta_best[1], 'prior': priors.TopHat(mini=-2, maxi=0.19)}
     model_params["dust2"]   = {'N': 1, 'isfree': True, 'init': theta_best[2],  'prior': priors.TopHat(mini=0.0, maxi=6)}
     model_params["tage"]    = {'N': 1, 'isfree': True, 'init': theta_best[3],  'prior': priors.TopHat(mini=0.001, maxi=13.8)}
     model_params["tau"]     = {'N': 1, 'isfree': True, 'init': theta_best[4],  'prior': priors.LogUniform(mini=0.1, maxi=30)}

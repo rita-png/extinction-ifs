@@ -10,7 +10,7 @@ redshfit livre
 from functions import *
 
 
-# to do:
+# to do:error 
 #
 #     compare what params cigale and prospector outputs
 
@@ -215,7 +215,7 @@ from prospect.models.templates import TemplateLibrary
 model_params = TemplateLibrary["parametric_sfh"]# ['continuity_sfh']
 
 # priors for optimize=true # fixed
-    model_params["dust_type"]  = {'N': 1, 'isfree': False, 'init': 4}
+model_params["dust_type"]  = {'N': 1, 'isfree': False, 'init': 4}
 
 model_params["zred"]["init"] = z
 model_params["zred"]["isfree"] = False
@@ -486,7 +486,6 @@ finally:
 # # # # # # # # # # # # # # # # CIGALE
 
 """
-graphs
 parametric or non parametric SFH? (i am doing non parametric)
 get_ipython().set_next_input('what values should i use for my prior');get_ipython().run_line_magic('pinfo', 'prior')
 """
