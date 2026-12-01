@@ -1994,6 +1994,7 @@ def fit_continuum(x, y, wavelength, v, width_A=25, nsigma=3, n_iter=3):
     keep_window = good.copy()
 
     for _ in range(n_iter):
+        
         yfill = np.interp(x, x[good], y[good])           # bridge masked pixels
         cont = convolve1d(yfill, k, mode='nearest')      # smooth
         r = y - cont
@@ -2071,7 +2072,7 @@ def EW_voronoi_bins(spectra_per_bin, wave, wavelength,spectra_err_per_bin=None,v
             continue
 
         #new oct 2026wavelength, v, width_A=25, nsigma=3, n_iter=3):
-    
+        
         cont_all, good = fit_continuum(x_all, y_all, wavelength, v, nsigma=n_sigma, width_A=kernel_width_A)
         interp = interp1d(x_all, cont_all, kind='cubic')
         x_cont, y_cont = x_all[good], y_all[good]
