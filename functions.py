@@ -2378,23 +2378,23 @@ def EW_theoretical_spectra(wavelength,flux, na_rest,plots=False):
     return EW_array, EW_err_array
 
 
-def Na_EW_to_AV(EWs,EWs_e):
+def Na_EW_to_AV(EWs, EWs_e, Rv):
     AVs=3.1*10**(np.multiply(1.17,EWs)-1.85)
     
     #error of Av
-    dAV_dEW = 3.1 * np.log(10) * 1.17 * 10**(np.multiply(1.17 ,EWs) - 1.85)
+    dAV_dEW = Rv * np.log(10) * 1.17 * 10**(np.multiply(1.17 ,EWs) - 1.85)
     err_from_EW = dAV_dEW * EWs_e
     
     err_from_calib = AVs * np.log(10) * 0.08 #err from poznanski relation
     AVs_err = np.sqrt(err_from_EW**2 + err_from_calib**2)
     return AVs,AVs_err
 
-def AV_to_Na_EW(AVs, AVs_e):
+def AV_to_Na_EW(AVs, AVs_e, Rv):
     
     AVs = np.asarray(AVs, dtype=float)
     AVs_e = np.asarray(AVs_e, dtype=float)
 
-    EWs = (np.log10(AVs / 3.1) + 1.85) / 1.17
+    EWs = (np.log10(AVs / Rv) + 1.85) / 1.17
 
     # Propagate uncertainty from Av
     dEW_dAV = 1 / (1.17 * np.log(10) * AVs)
